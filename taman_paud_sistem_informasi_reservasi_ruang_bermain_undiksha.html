@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TAMAN PAUD – Sistem Informasi Reservasi Ruang Bermain UNDIKSHA</title>
+
+  <!-- Font Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+          colors: {
+            brand: {
+              dark: '#1F6F54',
+              light: '#E6F4EE',
+              accent: '#F6B93B',
+              bg: '#F7F9F7',
+              text: '#1D2B24',
+              muted: '#66736C',
+            }
+          },
+          boxShadow: {
+            soft: '0 10px 30px rgba(31, 111, 84, 0.08)',
+            card: '0 4px 20px rgba(29, 43, 36, 0.04)',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #F7F9F7;
+      color: #1D2B24;
+    }
+    .page-enter { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media print {
+      body * { visibility: hidden; }
+      #printable-receipt, #printable-receipt * { visibility: visible; }
+      #printable-receipt {
+        position: fixed;
+        inset: 0;
+        background: white !important;
+        padding: 32px !important;
+        box-shadow: none !important;
+        border: 1px solid #e5e7eb !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-brand-light selection:text-brand-dark">
+
+  <div id="app" class="flex-1 flex flex-col"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <script>
+    // =========================================================================
+    // KONFIGURASI & STATE APLIKASI
+    // =========================================================================
+    const LOCATION_NAME = 'Ruang Bermain Taman PAUD Undiksha';
+    const ADMIN_CREDS = { user: 'admin', pass: 'undiksha2026' };
+
+    const now = new Date();
+    const AppState = {
+      currentPage: 'home',
+      mobileMenuOpen: false,
+      bookingStep: 1,
+      calYear: now.getFullYear(),
+      calMonth: now.getMonth(),
+      scheduleDate: '',
+      studentLookupQuery: '',
+      filterSearch: '',
+      filterCourse: '',
+      filterDate: '',
+      filterStatus: '',
+      adminLoggedIn: false,
+      adminTab: 'summary',
+      adminNoteInput: {},
+      lastCreatedReservationId: null,
+      draft: {
+        courseId: '',
+        date: '',
+        startTime: '',
+        endTime: '',
+        nama: '',
+        nim: '',
+        prodi: 'PGPAUD',
+        semester: '',
+        kelas: ''
+      },
+      courses: [
+        { id: 'mk1', name: 'Perencanaan Pembelajaran PAUD', icon: 'book' },
+        { id: 'mk2', name: 'Pengembangan Motorik Anak Usia Dini', icon: 'activity' },
+        { id: 'mk3', name: 'Pengembangan Bahasa Anak Usia Dini', icon: 'chat' },
+        { id: 'mk4', name: 'Bermain dan Permainan Anak Usia Dini', icon: 'sparkles' },
+      ],
+      referenceStudents: [
+        { no: 1, nama: 'Ni Luh Diah Ariantini', nim: '2611061005', prodi: 'PGPAUD', kelas: 'A' },
+        { no: 2, nama: 'Kadek Laras Intan Stevany', nim: '2611061016', prodi: 'PGPAUD', kelas: 'A' },
+        { no: 3, nama: 'Ni Nyoman Evi Lia Sari', nim: '2611061014', prodi: 'PGPAUD', kelas: 'A' },
+        { no: 4, nama: 'Timotius Tonga Retang', nim: '2611061009', prodi: 'PGPAUD', kelas: 'A' },
+        { no: 5, nama: 'Ni Putu Dian Candra Dewi', nim: '2611061024', prodi: 'PGPAUD', kelas: 'A' },
+      ],
+      reservations: []
+    };
+
+    // =========================================================================
+    // IKON SVG
+    // =========================================================================
+    const UndikshaLogo = () => '';
+
+    const Icons = {
+      menu: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>`,
+      close: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>`,
+      book: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>`,
+      activity: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>`,
+      chat: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>`,
+      sparkles: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>`,
+      calendar: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>`,
+      clock: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`,
+      mapPin: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>`,
+      search: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>`,
+      printer: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>`,
+      chevLeft: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>`,
+      chevRight: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>`,
+      check: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>`,
+      lock: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>`,
+    };
+
+    // =========================================================================
+    // HELPER FUNCTIONS & LOGIKA BENTURAN WAKTU
+    // =========================================================================
+    function showToast(msg, type = 'success') {
+      const root = document.getElementById('toast-root');
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto rounded-[14px] px-4 py-3 text-xs sm:text-sm font-semibold shadow-lg transition-all duration-300 ${type === 'error' ? 'bg-red-600 text-white' : 'bg-brand-dark text-white'}`;
+      el.textContent = msg;
+      root.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3500);
+    }
+
+    function navigate(page, step = null) {
+      AppState.currentPage = page;
+      AppState.mobileMenuOpen = false;
+      if (step !== null) AppState.bookingStep = step;
+      if (page === 'admin-dashboard' && !AppState.adminLoggedIn) AppState.currentPage = 'admin-login';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      render();
+    }
+
+    function getCourseById(id) { return AppState.courses.find(c => c.id === id); }
+
+    function timeToMinutes(t) {
+      if (!t || !t.includes(':')) return -1;
+      const [h, m] = t.split(':').map(Number);
+      return h * 60 + m;
+    }
+
+    function hasTimeConflict(date, startTime, endTime, excludeId = null) {
+      const s1 = timeToMinutes(startTime);
+      const e1 = timeToMinutes(endTime);
+      return AppState.reservations.find(r => {
+        if (excludeId && r.id === excludeId) return false;
+        if (r.date !== date) return false;
+        if (r.status === 'Ditolak') return false; // Jika ditolak, jadwal tersedia kembali
+        const s2 = timeToMinutes(r.startTime);
+        const e2 = timeToMinutes(r.endTime);
+        return s1 < e2 && e1 > s2;
+      });
+    }
+
+    function formatDateIndo(dateStr) {
+      if (!dateStr) return '-';
+      const d = new Date(dateStr + 'T00:00:00');
+      const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+    }
+
+    function statusBadge(status) {
+      if (status === 'Dikonfirmasi') return `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Dikonfirmasi</span>`;
+      if (status === 'Ditolak') return `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-50 text-red-600 border border-red-200">Ditolak</span>`;
+      return `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Menunggu Persetujuan</span>`;
+    }
+
+    // =========================================================================
+    // RENDER UTAMA
+    // =========================================================================
+    function render() {
+      const app = document.getElementById('app');
+      let content = '';
+      switch (AppState.currentPage) {
+        case 'home': content = renderHomePage(); break;
+        case 'schedule': content = renderSchedulePage(); break;
+        case 'booking': content = renderBookingPage(); break;
+        case 'list': content = renderListPage(); break;
+        case 'guide': content = renderGuidePage(); break;
+        case 'admin-login': content = renderAdminLoginPage(); break;
+        case 'admin-dashboard': content = renderAdminDashboard(); break;
+        default: content = renderHomePage();
+      }
+      app.innerHTML = `
+        ${AppState.currentPage === 'admin-dashboard' ? '' : renderHeader()}
+        <main class="flex-1 page-enter">${content}</main>
+        ${AppState.currentPage === 'admin-dashboard' ? '' : renderFooter()}
+      `;
+    }
+
+    function renderHeader() {
+      const navItems = [
+        { id: 'home', label: 'Beranda' },
+        { id: 'schedule', label: 'Jadwal Reservasi' },
+        { id: 'booking', label: 'Buat Booking' },
+        { id: 'list', label: 'Daftar Reservasi' },
+        { id: 'guide', label: 'Panduan Booking' },
+      ];
+      return `
+        <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-gray-100">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <button onclick="navigate('home')" class="flex items-center gap-3 text-left">
+              ${UndikshaLogo('w-9 h-9')}
+              <div>
+                <p class="text-sm font-extrabold text-brand-text leading-tight">TAMAN PAUD</p>
+                <p class="text-[11px] font-semibold text-brand-dark">Reservasi Ruang Bermain</p>
+              </div>
+            </button>
+
+            <nav class="hidden lg:flex items-center gap-1">
+              ${navItems.map(n => `
+                <button onclick="navigate('${n.id}', ${n.id === 'booking' ? 1 : 'null'})"
+                  class="px-3.5 py-2 rounded-[10px] text-sm font-semibold transition-colors ${AppState.currentPage === n.id ? 'bg-brand-light text-brand-dark' : 'text-brand-muted hover:text-brand-dark hover:bg-gray-50'}">
+                  ${n.label}
+                </button>
+              `).join('')}
+              <span class="w-px h-5 bg-gray-200 mx-2"></span>
+              <button onclick="navigate('${AppState.adminLoggedIn ? 'admin-dashboard' : 'admin-login'}')"
+                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] text-xs font-bold text-brand-muted hover:text-brand-dark hover:bg-gray-100 transition-colors">
+                ${Icons.lock} ${AppState.adminLoggedIn ? 'Dashboard Admin' : 'Login Admin'}
+              </button>
+            </nav>
+
+            <button onclick="AppState.mobileMenuOpen=!AppState.mobileMenuOpen; render();"
+              class="lg:hidden p-2 rounded-[10px] text-brand-text hover:bg-brand-light">
+              ${AppState.mobileMenuOpen ? Icons.close : Icons.menu}
+            </button>
+          </div>
+          ${AppState.mobileMenuOpen ? `
+            <div class="lg:hidden bg-white border-t border-gray-100 px-4 py-3 space-y-1 shadow-lg">
+              ${navItems.map(n => `
+                <button onclick="navigate('${n.id}', ${n.id === 'booking' ? 1 : 'null'})"
+                  class="w-full text-left px-3 py-2.5 rounded-[10px] text-sm font-semibold ${AppState.currentPage === n.id ? 'bg-brand-light text-brand-dark' : 'text-brand-text hover:bg-gray-50'}">
+                  ${n.label}
+                </button>
+              `).join('')}
+              <button onclick="navigate('${AppState.adminLoggedIn ? 'admin-dashboard' : 'admin-login'}')"
+                class="w-full text-left px-3 py-2.5 rounded-[10px] text-sm font-bold text-brand-dark border-t border-gray-100 mt-2 pt-3 flex items-center gap-2">
+                ${Icons.lock} ${AppState.adminLoggedIn ? 'Dashboard Admin' : 'Login Admin'}
+              </button>
+            </div>
+          ` : ''}
+        </header>
+      `;
+    }
+
+    // =========================================================================
+    // D. HALAMAN BERANDA
+    // =========================================================================
+    function renderHomePage() {
+      const total = AppState.reservations.length;
+      const pending = AppState.reservations.filter(r => r.status === 'Menunggu Persetujuan').length;
+      const approved = AppState.reservations.filter(r => r.status === 'Dikonfirmasi').length;
+
+      return `
+        <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div class="lg:col-span-6 space-y-5">
+              <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-light text-brand-dark text-xs font-bold">
+                Universitas Pendidikan Ganesha • Singaraja
+              </span>
+              <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-brand-text leading-[1.15] tracking-tight">
+                Reservasi Ruang Bermain Taman PAUD
+              </h1>
+              <p class="text-sm sm:text-base text-brand-muted leading-relaxed">
+                Layanan pemesanan resmi <strong>${LOCATION_NAME}</strong> untuk mendukung kegiatan praktik perkuliahan mahasiswa secara tertib, terjadwal, dan bebas benturan waktu.
+              </p>
+              <div class="flex flex-wrap gap-3 pt-2">
+                <button onclick="navigate('booking', 1)"
+                  class="px-6 py-3.5 rounded-[14px] bg-brand-dark hover:bg-[#175741] text-white text-sm font-bold shadow-soft transition-all">
+                  Mulai Reservasi
+                </button>
+                <button onclick="navigate('schedule')"
+                  class="px-6 py-3.5 rounded-[14px] bg-white hover:bg-brand-light text-brand-dark border border-brand-dark/20 text-sm font-bold transition-all">
+                  Lihat Jadwal
+                </button>
+              </div>
+            </div>
+
+            <div class="lg:col-span-6">
+              <div class="rounded-[18px] overflow-hidden shadow-soft border-4 border-white bg-brand-light">
+                <img
+                  src="https://images.unsplash.com/photo-1587654780291-39c9404d746b?auto=format&fit=crop&w=1000&q=80"
+                  onerror="this.onerror=null;this.src='https://placehold.co/900x560/E6F4EE/1F6F54?text=Ruang+Bermain+Taman+PAUD+Undiksha';"
+                  alt="Ruang Bermain Taman PAUD Undiksha"
+                  class="w-full h-[280px] sm:h-[360px] object-cover"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Ringkasan Reservasi -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-12">
+            <div class="bg-white rounded-[16px] p-5 shadow-card border border-gray-100">
+              <p class="text-xs font-semibold text-brand-muted">Total Reservasi</p>
+              <p class="text-3xl font-extrabold text-brand-text mt-1">${total}</p>
+            </div>
+            <div class="bg-white rounded-[16px] p-5 shadow-card border border-gray-100">
+              <p class="text-xs font-semibold text-brand-muted">Menunggu Persetujuan</p>
+              <p class="text-3xl font-extrabold text-amber-600 mt-1">${pending}</p>
+            </div>
+            <div class="bg-white rounded-[16px] p-5 shadow-card border border-gray-100">
+              <p class="text-xs font-semibold text-brand-muted">Telah Dikonfirmasi</p>
+              <p class="text-3xl font-extrabold text-brand-dark mt-1">${approved}</p>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    // =========================================================================
+    // HALAMAN JADWAL RESERVASI
+    // =========================================================================
+    function renderSchedulePage() {
+      const items = AppState.reservations.filter(r => {
+        if (r.status === 'Ditolak') return false;
+        return !AppState.scheduleDate || r.date === AppState.scheduleDate;
+      }).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+
+      return `
+        <section class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-text">Jadwal Reservasi Ruangan</h1>
+              <p class="text-sm text-brand-muted mt-1">Lokasi: <strong>${LOCATION_NAME}</strong></p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="date" value="${AppState.scheduleDate}" onchange="AppState.scheduleDate=this.value; render();"
+                class="px-3.5 py-2 rounded-[10px] border border-gray-200 bg-white text-sm" />
+              ${AppState.scheduleDate ? `<button onclick="AppState.scheduleDate=''; render();" class="text-xs font-bold text-brand-dark px-2">Reset</button>` : ''}
+            </div>
+          </div>
+
+          <div class="bg-white rounded-[16px] shadow-card border border-gray-100 overflow-hidden">
+            ${items.length === 0 ? `
+              <div class="p-12 text-center">
+                <p class="text-sm font-semibold text-brand-text">Ruang Bermain tersedia tanpa jadwal benturan.</p>
+                <p class="text-xs text-brand-muted mt-1">Belum ada reservasi aktif pada filter tanggal ini.</p>
+                <button onclick="navigate('booking', 1)" class="mt-4 px-5 py-2.5 rounded-[12px] bg-brand-dark text-white text-xs font-bold">Buat Booking Sekarang</button>
+              </div>
+            ` : `
+              <div class="divide-y divide-gray-100">
+                ${items.map(r => `
+                  <div class="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p class="text-sm font-extrabold text-brand-text">${r.courseName}</p>
+                      <p class="text-xs text-brand-muted mt-1">${formatDateIndo(r.date)} • <strong>${r.startTime}–${r.endTime} WITA</strong></p>
+                      <p class="text-xs text-brand-muted mt-0.5">Oleh: ${r.nama} (${r.nim})</p>
+                    </div>
+                    <div class="shrink-0">${statusBadge(r.status)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </section>
+      `;
+    }
+
+    // =========================================================================
+    // C, E, F, G, I, J. SISTEM BOOKING BERTAHAP (STEP-BY-STEP)
+    // =========================================================================
+    function renderBookingPage() {
+      const steps = ['Mata Kuliah', 'Tanggal & Waktu', 'Identitas', 'Ringkasan', 'Bukti'];
+      let body = '';
+      if (AppState.bookingStep === 1) body = renderStepCourse();
+      else if (AppState.bookingStep === 2) body = renderStepDateTime();
+      else if (AppState.bookingStep === 3) body = renderStepIdentity();
+      else if (AppState.bookingStep === 4) body = renderStepSummary();
+      else if (AppState.bookingStep === 5) body = renderStepReceipt();
+
+      return `
+        <section class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+          <!-- Indikator Tahapan -->
+          <div class="no-print mb-8">
+            <div class="flex items-center justify-between relative">
+              <div class="absolute left-0 right-0 top-4 h-0.5 bg-gray-200 -z-0"></div>
+              ${steps.map((label, idx) => {
+                const num = idx + 1;
+                const active = AppState.bookingStep === num;
+                const done = AppState.bookingStep > num;
+                return `
+                  <div class="relative z-10 flex flex-col items-center">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold transition-all ${done ? 'bg-brand-dark text-white' : active ? 'bg-brand-dark text-white ring-4 ring-brand-light' : 'bg-white border-2 border-gray-200 text-brand-muted'}">
+                      ${done ? Icons.check : num}
+                    </div>
+                    <span class="text-[10px] sm:text-xs font-semibold mt-1.5 hidden sm:block ${active || done ? 'text-brand-dark' : 'text-brand-muted'}">${label}</span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+          ${body}
+        </section>
+      `;
+    }
+
+    function renderStepCourse() {
+      return `
+        <div class="bg-white rounded-[18px] p-6 sm:p-8 shadow-card border border-gray-100">
+          <h2 class="text-xl sm:text-2xl font-extrabold text-brand-text">1. Pilih Mata Kuliah</h2>
+          <p class="text-sm text-brand-muted mt-1 mb-6">Pilih satu mata kuliah yang akan menggunakan ${LOCATION_NAME}.</p>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            ${AppState.courses.map(c => {
+              const selected = AppState.draft.courseId === c.id;
+              return `
+                <button onclick="AppState.draft.courseId='${c.id}'; render();"
+                  class="text-left p-5 rounded-[16px] border-2 transition-all flex flex-col justify-between gap-4 ${selected ? 'border-brand-dark bg-brand-light/60 shadow-sm' : 'border-gray-100 bg-brand-bg/50 hover:border-brand-dark/40'}">
+                  <div class="w-11 h-11 rounded-[12px] flex items-center justify-center ${selected ? 'bg-brand-dark text-white' : 'bg-white text-brand-dark border border-gray-200'}">
+                    ${Icons[c.icon] || Icons.book}
+                  </div>
+                  <div>
+                    <p class="text-sm sm:text-base font-extrabold text-brand-text">${c.name}</p>
+                    <span class="inline-block mt-2 text-xs font-bold ${selected ? 'text-brand-dark' : 'text-brand-muted'}">
+                      ${selected ? '✓ Dipilih' : 'Klik untuk memilih'}
+                    </span>
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="flex justify-end mt-8 pt-4 border-t border-gray-100">
+            <button onclick="if(!AppState.draft.courseId){showToast('Pilih satu mata kuliah terlebih dahulu.','error');return;} AppState.bookingStep=2; render();"
+              class="px-6 py-3 rounded-[12px] bg-brand-dark hover:bg-[#175741] text-white text-sm font-bold transition-all">
+              Lanjut ke Tanggal & Waktu
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStepDateTime() {
+      const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      const firstDay = new Date(AppState.calYear, AppState.calMonth, 1).getDay();
+      const daysInMonth = new Date(AppState.calYear, AppState.calMonth + 1, 0).getDate();
+      const presets = ['08:00-09:15', '09:30-10:45', '11:00-12:30', '13:00-14:20', '14:30-15:45'];
+
+      let cells = '';
+      for (let i = 0; i < firstDay; i++) cells += `<div></div>`;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dt = new Date(AppState.calYear, AppState.calMonth, d);
+        const dow = dt.getDay();
+        const isWeekend = dow === 0 || dow === 6;
+        const iso = `${AppState.calYear}-${String(AppState.calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const selected = AppState.draft.date === iso;
+        const hasBooking = AppState.reservations.some(r => r.date === iso && r.status !== 'Ditolak');
+        cells += `
+          <button type="button" ${isWeekend ? 'disabled' : `onclick="AppState.draft.date='${iso}'; render();"`}
+            class="h-10 sm:h-11 rounded-[10px] text-xs sm:text-sm font-bold transition-all relative ${
+              isWeekend ? 'bg-gray-100 text-gray-300 cursor-not-allowed' :
+              selected ? 'bg-brand-dark text-white shadow-sm' :
+              'bg-white border border-gray-100 text-brand-text hover:border-brand-dark'
+            }">
+            ${d}
+            ${hasBooking && !selected ? `<span class="absolute bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-brand-accent"></span>` : ''}
+          </button>
+        `;
+      }
+
+      const dayBookings = AppState.draft.date
+        ? AppState.reservations.filter(r => r.date === AppState.draft.date && r.status !== 'Ditolak')
+        : [];
+
+      return `
+        <div class="bg-white rounded-[18px] p-6 sm:p-8 shadow-card border border-gray-100">
+          <h2 class="text-xl sm:text-2xl font-extrabold text-brand-text">2. Pilih Tanggal & Waktu</h2>
+          <p class="text-sm text-brand-muted mt-1 mb-5">Lokasi: <strong>${LOCATION_NAME}</strong> • Hanya hari Senin–Jumat yang dapat dipilih.</p>
+
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
+            <!-- Kalender Interaktif -->
+            <div class="md:col-span-7 bg-brand-bg rounded-[16px] p-4 border border-gray-100">
+              <div class="flex items-center justify-between mb-4">
+                <button type="button" onclick="if(AppState.calMonth===0){AppState.calMonth=11;AppState.calYear--;}else{AppState.calMonth--;} render();"
+                  class="p-1.5 rounded-[8px] bg-white border border-gray-200 hover:bg-brand-light">${Icons.chevLeft}</button>
+                <p class="text-sm font-extrabold text-brand-text">${months[AppState.calMonth]} ${AppState.calYear}</p>
+                <button type="button" onclick="if(AppState.calMonth===11){AppState.calMonth=0;AppState.calYear++;}else{AppState.calMonth++;} render();"
+                  class="p-1.5 rounded-[8px] bg-white border border-gray-200 hover:bg-brand-light">${Icons.chevRight}</button>
+              </div>
+              <div class="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-brand-muted mb-2">
+                <div class="text-red-400">Min</div><div>Sen</div><div>Sel</div><div>Rab</div><div>Kam</div><div>Jum</div><div class="text-red-400">Sab</div>
+              </div>
+              <div class="grid grid-cols-7 gap-1.5">${cells}</div>
+              <p class="text-[11px] text-brand-muted mt-3 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-brand-accent inline-block"></span> Tanggal memiliki jadwal reservasi aktif.
+              </p>
+            </div>
+
+            <!-- Pilihan Waktu Fleksibel -->
+            <div class="md:col-span-5 space-y-4">
+              <div class="p-3.5 rounded-[12px] bg-brand-light/60 text-xs">
+                <p class="text-brand-muted font-semibold">Tanggal dipilih:</p>
+                <p class="font-extrabold text-brand-dark mt-0.5">${AppState.draft.date ? formatDateIndo(AppState.draft.date) : 'Belum memilih tanggal'}</p>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-brand-text mb-1">Jam Mulai</label>
+                  <input type="time" value="${AppState.draft.startTime}" onchange="AppState.draft.startTime=this.value;"
+                    class="w-full px-3 py-2.5 rounded-[10px] border border-gray-200 text-sm bg-white" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-brand-text mb-1">Jam Selesai</label>
+                  <input type="time" value="${AppState.draft.endTime}" onchange="AppState.draft.endTime=this.value;"
+                    class="w-full px-3 py-2.5 rounded-[10px] border border-gray-200 text-sm bg-white" />
+                </div>
+              </div>
+
+              <div>
+                <p class="text-[11px] font-bold text-brand-muted mb-2">Contoh pilihan waktu cepat:</p>
+                <div class="flex flex-wrap gap-1.5">
+                  ${presets.map(p => {
+                    const [s, e] = p.split('-');
+                    return `<button type="button" onclick="AppState.draft.startTime='${s}';AppState.draft.endTime='${e}';render();"
+                      class="px-2.5 py-1.5 rounded-[8px] border border-gray-200 bg-white hover:border-brand-dark text-[11px] font-semibold">${s}–${e}</button>`;
+                  }).join('')}
+                </div>
+              </div>
+
+              ${dayBookings.length > 0 ? `
+                <div class="p-3 rounded-[12px] bg-amber-50 border border-amber-200 text-xs">
+                  <p class="font-bold text-amber-800 mb-1">Jadwal terisi pada tanggal ini:</p>
+                  ${dayBookings.map(b => `<p class="text-amber-700">• ${b.startTime}–${b.endTime} (${b.status})</p>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between mt-8 pt-4 border-t border-gray-100">
+            <button onclick="AppState.bookingStep=1; render();" class="px-5 py-2.5 rounded-[12px] border border-gray-200 text-sm font-bold text-brand-muted hover:bg-gray-50">Kembali</button>
+            <button onclick="validateStepDateTime()" class="px-6 py-3 rounded-[12px] bg-brand-dark hover:bg-[#175741] text-white text-sm font-bold">Lanjut ke Identitas</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function validateStepDateTime() {
+      const { date, startTime, endTime } = AppState.draft;
+      if (!date) { showToast('Pilih tanggal reservasi (Senin–Jumat).', 'error'); return; }
+      if (!startTime || !endTime) { showToast('Isi jam mulai dan jam selesai.', 'error'); return; }
+      if (timeToMinutes(endTime) <= timeToMinutes(startTime)) { showToast('Jam selesai harus lebih besar dari jam mulai.', 'error'); return; }
+      const conflict = hasTimeConflict(date, startTime, endTime);
+      if (conflict) {
+        showToast(`Benturan waktu! Ruangan sudah dipesan pada ${conflict.startTime}–${conflict.endTime} (${conflict.status}).`, 'error');
+        return;
+      }
+      AppState.bookingStep = 3;
+      render();
+    }
+
+    function renderStepIdentity() {
+      const q = AppState.studentLookupQuery.toLowerCase();
+      const matches = q ? AppState.referenceStudents.filter(s => s.nama.toLowerCase().includes(q) || s.nim.includes(q)) : [];
+
+      return `
+        <div class="bg-white rounded-[18px] p-6 sm:p-8 shadow-card border border-gray-100">
+          <h2 class="text-xl sm:text-2xl font-extrabold text-brand-text">3. Identitas Mahasiswa</h2>
+          <p class="text-sm text-brand-muted mt-1 mb-5">Lengkapi data diri Anda atau cari dari data referensi mahasiswa Kelas A.</p>
+
+          <!-- Pencarian Data Referensi -->
+          <div class="mb-6 p-4 rounded-[14px] bg-brand-light/50 border border-emerald-100">
+            <label class="block text-xs font-bold text-brand-dark mb-1.5">Bantuan Isi Otomatis (Opsional): Cari Nama atau NIM Kelas A</label>
+            <input type="text" value="${AppState.studentLookupQuery}" oninput="AppState.studentLookupQuery=this.value; render();"
+              placeholder="Ketik nama atau NIM..."
+              class="w-full px-3.5 py-2.5 rounded-[10px] border border-emerald-200 bg-white text-sm" />
+            ${matches.length > 0 ? `
+              <div class="mt-2 bg-white rounded-[10px] border border-gray-200 divide-y divide-gray-100 overflow-hidden">
+                ${matches.map(m => `
+                  <button type="button" onclick="fillFromRef('${m.nim}')" class="w-full text-left px-3.5 py-2 hover:bg-brand-light text-xs flex justify-between items-center">
+                    <span class="font-bold text-brand-text">${m.nama}</span>
+                    <span class="text-brand-muted">${m.nim}</span>
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-brand-text mb-1">Nama Lengkap *</label>
+              <input id="id-nama" type="text" value="${AppState.draft.nama}" placeholder="Nama lengkap mahasiswa"
+                class="w-full px-4 py-3 rounded-[12px] border border-gray-200 text-sm" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-bold text-brand-text mb-1">NIM *</label>
+                <input id="id-nim" type="text" value="${AppState.draft.nim}" placeholder="Nomor Induk Mahasiswa"
+                  class="w-full px-4 py-3 rounded-[12px] border border-gray-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-brand-text mb-1">Program Studi *</label>
+                <input id="id-prodi" type="text" value="${AppState.draft.prodi}" placeholder="Contoh: PGPAUD"
+                  class="w-full px-4 py-3 rounded-[12px] border border-gray-200 text-sm" />
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-bold text-brand-text mb-1">Semester *</label>
+                <input id="id-semester" type="text" value="${AppState.draft.semester}" placeholder="Contoh: 1"
+                  class="w-full px-4 py-3 rounded-[12px] border border-gray-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-brand-text mb-1">Kelas *</label>
+                <input id="id-kelas" type="text" value="${AppState.draft.kelas}" placeholder="Contoh: A"
+                  class="w-full px-4 py-3 rounded-[12px] border border-gray-200 text-sm" />
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between mt-8 pt-4 border-t border-gray-100">
+            <button onclick="AppState.bookingStep=2; render();" class="px-5 py-2.5 rounded-[12px] border border-gray-200 text-sm font-bold text-brand-muted hover:bg-gray-50">Kembali</button>
+            <button onclick="validateStepIdentity()" class="px-6 py-3 rounded-[12px] bg-brand-dark hover:bg-[#175741] text-white text-sm font-bold">Lanjut ke Ringkasan</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function fillFromRef(nim) {
+      const m = AppState.referenceStudents.find(s => s.nim === nim);
+      if (!m) return;
+      AppState.draft.nama = m.nama;
+      AppState.draft.nim = m.nim;
+      AppState.draft.prodi = m.prodi;
+      AppState.draft.kelas = m.kelas;
+      AppState.studentLookupQuery = '';
+      showToast(`Identitas ${m.nama} berhasil diisi otomatis.`);
+      render();
+    }
+
+    function validateStepIdentity() {
+      const nama = document.getElementById('id-nama').value.trim();
+      const nim = document.getElementById('id-nim').value.trim();
+      const prodi = document.getElementById('id-prodi').value.trim();
+      const semester = document.getElementById('id-semester').value.trim();
+      const kelas = document.getElementById('id-kelas').value.trim();
+      if (!nama || !nim || !prodi || !semester || !kelas) {
+        showToast('Seluruh kolom identitas wajib diisi.', 'error');
+        return;
+      }
+      Object.assign(AppState.draft, { nama, nim, prodi, semester, kelas });
+      AppState.bookingStep = 4;
+      render();
+    }
+
+    function renderStepSummary() {
+      const c = getCourseById(AppState.draft.courseId);
+      return `
+        <div class="bg-white rounded-[18px] p-6 sm:p-8 shadow-card border border-gray-100">
+          <h2 class="text-xl sm:text-2xl font-extrabold text-brand-text">4. Ringkasan & Konfirmasi Booking</h2>
+          <p class="text-sm text-brand-muted mt-1 mb-6">Periksa kembali detail reservasi Anda sebelum dikirim ke pengelola.</p>
+
+          <div class="bg-brand-bg rounded-[16px] p-5 border border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div><p class="text-xs text-brand-muted">Nama Mahasiswa</p><p class="font-bold text-brand-text">${AppState.draft.nama}</p></div>
+            <div><p class="text-xs text-brand-muted">NIM</p><p class="font-bold text-brand-text">${AppState.draft.nim}</p></div>
+            <div><p class="text-xs text-brand-muted">Program Studi</p><p class="font-semibold text-brand-text">${AppState.draft.prodi}</p></div>
+            <div><p class="text-xs text-brand-muted">Semester / Kelas</p><p class="font-semibold text-brand-text">${AppState.draft.semester} / ${AppState.draft.kelas}</p></div>
+            <div class="sm:col-span-2 pt-3 border-t border-gray-200"><p class="text-xs text-brand-muted">Mata Kuliah</p><p class="font-extrabold text-brand-dark text-base">${c ? c.name : '-'}</p></div>
+            <div><p class="text-xs text-brand-muted">Tanggal Reservasi</p><p class="font-bold text-brand-text">${formatDateIndo(AppState.draft.date)}</p></div>
+            <div><p class="text-xs text-brand-muted">Waktu</p><p class="font-bold text-brand-text">${AppState.draft.startTime}–${AppState.draft.endTime} WITA</p></div>
+            <div class="sm:col-span-2"><p class="text-xs text-brand-muted">Lokasi</p><p class="font-bold text-brand-text">${LOCATION_NAME}</p></div>
+          </div>
+
+          <div class="mt-4 p-3.5 rounded-[12px] bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium">
+            Setelah dikirim, status reservasi awal adalah <strong>MENUNGGU PERSETUJUAN ADMIN</strong>.
+          </div>
+
+          <div class="flex items-center justify-between mt-8 pt-4 border-t border-gray-100">
+            <button onclick="AppState.bookingStep=3; render();" class="px-5 py-2.5 rounded-[12px] border border-gray-200 text-sm font-bold text-brand-muted hover:bg-gray-50">Kembali untuk Edit</button>
+            <button onclick="submitFinalReservation()" class="px-6 py-3 rounded-[12px] bg-brand-dark hover:bg-[#175741] text-white text-sm font-bold shadow-soft">Kirim Reservasi</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function submitFinalReservation() {
+      const { date, startTime, endTime, courseId, nama, nim, prodi, semester, kelas } = AppState.draft;
+      const conflict = hasTimeConflict(date, startTime, endTime);
+      if (conflict) {
+        showToast('Jadwal baru saja bentrok dengan reservasi lain.', 'error');
+        AppState.bookingStep = 2;
+        render();
+        return;
+      }
+      const c = getCourseById(courseId);
+      const id = 'TP-' + new Date().getFullYear() + '-' + String(AppState.reservations.length + 1).padStart(3, '0');
+      const rec = {
+        id,
+        courseId,
+        courseName: c ? c.name : '-',
+        date, startTime, endTime,
+        nama, nim, prodi, semester, kelas,
+        location: LOCATION_NAME,
+        status: 'Menunggu Persetujuan',
+        adminNote: '',
+        createdAt: new Date().toLocaleString('id-ID')
+      };
+      AppState.reservations.push(rec);
+      AppState.lastCreatedReservationId = id;
+      AppState.draft = { courseId: '', date: '', startTime: '', endTime: '', nama: '', nim: '', prodi: 'PGPAUD', semester: '', kelas: '' };
+      AppState.bookingStep = 5;
+      showToast(`Reservasi berhasil dikirim! Kode: ${id}`);
+      render();
+    }
+
+    function renderStepReceipt() {
+      const r = AppState.reservations.find(x => x.id === AppState.lastCreatedReservationId);
+      if (!r) return `<div class="p-8 text-center">Bukti tidak ditemukan. <button onclick="navigate('booking',1)" class="text-brand-dark font-bold underline">Buat Booking</button></div>`;
+      return `
+        <div id="printable-receipt" class="bg-white rounded-[18px] overflow-hidden shadow-soft border border-gray-200 max-w-2xl mx-auto">
+          <div class="bg-brand-dark text-white p-6 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+              ${UndikshaLogo('w-12 h-12')}
+              <div>
+                <p class="text-[11px] uppercase tracking-wider text-brand-light/90 font-semibold">Bukti Reservasi Resmi</p>
+                <h2 class="text-lg font-extrabold">Taman PAUD Undiksha</h2>
+              </div>
+            </div>
+            <div class="text-right">
+              <p class="text-[10px] text-brand-light/80 uppercase">Nomor Reservasi</p>
+              <p class="text-sm font-extrabold">${r.id}</p>
+            </div>
+          </div>
+          <div class="p-6 sm:p-8 space-y-5 text-sm">
+            <div class="grid grid-cols-2 gap-4 pb-4 border-b border-gray-100">
+              <div><p class="text-xs text-brand-muted">Nama Mahasiswa</p><p class="font-bold">${r.nama}</p></div>
+              <div><p class="text-xs text-brand-muted">NIM</p><p class="font-bold">${r.nim}</p></div>
+              <div><p class="text-xs text-brand-muted">Program Studi</p><p class="font-semibold">${r.prodi}</p></div>
+              <div><p class="text-xs text-brand-muted">Semester / Kelas</p><p class="font-semibold">${r.semester} / ${r.kelas}</p></div>
+            </div>
+            <div class="space-y-1.5">
+              <p class="text-xs text-brand-muted">Mata Kuliah</p>
+              <p class="text-base font-extrabold text-brand-dark">${r.courseName}</p>
+              <p class="text-xs text-brand-text font-semibold">${formatDateIndo(r.date)} • ${r.startTime}–${r.endTime} WITA</p>
+              <p class="text-xs text-brand-muted">${r.location}</p>
+            </div>
+            <div class="flex items-center justify-between pt-3 border-t border-gray-100">
+              <span class="text-xs text-brand-muted font-semibold">Status Reservasi</span>
+              ${statusBadge(r.status)}
+            </div>
+            <div class="no-print flex flex-wrap justify-between gap-3 pt-4">
+              <button onclick="navigate('list')" class="px-4 py-2.5 rounded-[10px] border border-gray-200 text-xs font-bold text-brand-muted hover:bg-gray-50">Lihat Daftar Reservasi</button>
+              <button onclick="window.print()" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-brand-dark hover:bg-[#175741] text-white text-xs font-bold">
+                ${Icons.printer} Cetak / Simpan PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // K. HALAMAN DAFTAR RESERVASI
+    // =========================================================================
+    function renderListPage() {
+      const q = AppState.filterSearch.toLowerCase();
+      const filtered = AppState.reservations.filter(r => {
+        const mSearch = !q || r.nama.toLowerCase().includes(q) || r.nim.toLowerCase().includes(q);
+        const mCourse = !AppState.filterCourse || r.courseId === AppState.filterCourse;
+        const mDate = !AppState.filterDate || r.date === AppState.filterDate;
+        const mStatus = !AppState.filterStatus || r.status === AppState.filterStatus;
+        return mSearch && mCourse && mDate && mStatus;
+      });
+
+      return `
+        <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-text">Daftar Reservasi</h1>
+              <p class="text-sm text-brand-muted mt-1">Total <strong>${AppState.reservations.length}</strong> reservasi tercatat.</p>
+            </div>
+            <button onclick="navigate('booking', 1)" class="px-5 py-2.5 rounded-[12px] bg-brand-dark text-white text-xs font-bold">+ Buat Booking</button>
+          </div>
+
+          <div class="bg-white rounded-[16px] p-4 shadow-card border border-gray-100 mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <input type="text" value="${AppState.filterSearch}" oninput="AppState.filterSearch=this.value; render();" placeholder="Cari nama atau NIM..."
+              class="px-3.5 py-2 rounded-[10px] border border-gray-200 text-sm" />
+            <select onchange="AppState.filterCourse=this.value; render();" class="px-3 py-2 rounded-[10px] border border-gray-200 text-sm bg-white">
+              <option value="">Semua Mata Kuliah</option>
+              ${AppState.courses.map(c => `<option value="${c.id}" ${AppState.filterCourse === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}
+            </select>
+            <input type="date" value="${AppState.filterDate}" onchange="AppState.filterDate=this.value; render();"
+              class="px-3 py-2 rounded-[10px] border border-gray-200 text-sm bg-white" />
+            <select onchange="AppState.filterStatus=this.value; render();" class="px-3 py-2 rounded-[10px] border border-gray-200 text-sm bg-white">
+              <option value="">Semua Status</option>
+              <option value="Menunggu Persetujuan" ${AppState.filterStatus === 'Menunggu Persetujuan' ? 'selected' : ''}>Menunggu Persetujuan</option>
+              <option value="Dikonfirmasi" ${AppState.filterStatus === 'Dikonfirmasi' ? 'selected' : ''}>Dikonfirmasi</option>
+              <option value="Ditolak" ${AppState.filterStatus === 'Ditolak' ? 'selected' : ''}>Ditolak</option>
+            </select>
+          </div>
+
+          <div class="bg-white rounded-[16px] shadow-card border border-gray-100 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-brand-light/70 text-brand-dark text-[11px] font-bold uppercase tracking-wider">
+                    <th class="px-4 py-3">No</th><th class="px-4 py-3">Nama Mahasiswa</th><th class="px-4 py-3">NIM</th>
+                    <th class="px-4 py-3">Prodi</th><th class="px-4 py-3">Smt/Kls</th><th class="px-4 py-3">Mata Kuliah</th>
+                    <th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Waktu</th><th class="px-4 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 text-xs sm:text-sm">
+                  ${filtered.length === 0 ? `
+                    <tr><td colspan="9" class="px-4 py-10 text-center text-brand-muted">Belum ada data reservasi yang sesuai.</td></tr>
+                  ` : filtered.map((r, i) => `
+                    <tr class="hover:bg-brand-bg/60">
+                      <td class="px-4 py-3">${i + 1}</td>
+                      <td class="px-4 py-3 font-bold text-brand-text whitespace-nowrap">${r.nama}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">${r.nim}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">${r.prodi}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">${r.semester}/${r.kelas}</td>
+                      <td class="px-4 py-3 font-semibold text-brand-dark whitespace-nowrap">${r.courseName}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">${r.date}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">${r.startTime}–${r.endTime}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">${statusBadge(r.status)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    // =========================================================================
+    // N. HALAMAN PANDUAN BOOKING
+    // =========================================================================
+    function renderGuidePage() {
+      const steps = [
+        { num: '1', title: 'Pilih Mata Kuliah', desc: 'Tentukan satu mata kuliah praktik yang akan menggunakan Ruang Bermain Taman PAUD.' },
+        { num: '2', title: 'Tentukan Tanggal & Waktu', desc: 'Pilih tanggal (Senin–Jumat) pada kalender interaktif serta jam mulai dan selesai yang tidak bentrok.' },
+        { num: '3', title: 'Lengkapi Identitas Mahasiswa', desc: 'Isi Nama Lengkap, NIM, Program Studi, Semester, dan Kelas secara manual atau bantuan data referensi.' },
+        { num: '4', title: 'Kirim & Tunggu Persetujuan', desc: 'Kirim reservasi, simpan bukti digital, dan tunggu konfirmasi persetujuan dari pengelola.' },
+      ];
+      return `
+        <section class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+          <div class="text-center mb-10">
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-text">Panduan Booking Ruang Bermain</h1>
+            <p class="text-sm text-brand-muted mt-1">Ikuti 4 langkah mudah berikut untuk mengajukan reservasi.</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            ${steps.map(s => `
+              <div class="bg-white rounded-[16px] p-6 shadow-card border border-gray-100 flex gap-4">
+                <div class="w-10 h-10 rounded-[12px] bg-brand-dark text-white font-extrabold flex items-center justify-center shrink-0">${s.num}</div>
+                <div>
+                  <h3 class="text-base font-extrabold text-brand-text">${s.title}</h3>
+                  <p class="text-xs sm:text-sm text-brand-muted mt-1 leading-relaxed">${s.desc}</p>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="text-center mt-8">
+            <button onclick="navigate('booking', 1)" class="px-6 py-3 rounded-[14px] bg-brand-dark text-white text-sm font-bold shadow-soft">Mulai Reservasi Sekarang</button>
+          </div>
+        </section>
+      `;
+    }
+
+    // =========================================================================
+    // L. HALAMAN LOGIN & DASHBOARD ADMIN
+    // =========================================================================
+    function renderAdminLoginPage() {
+      return `
+        <section class="max-w-md mx-auto px-4 py-16">
+          <div class="bg-white rounded-[18px] p-8 shadow-soft border border-gray-100">
+            <div class="flex flex-col items-center text-center mb-6">
+              ${UndikshaLogo('w-12 h-12')}
+              <h1 class="text-xl font-extrabold text-brand-text mt-3">Login Admin Pengelola</h1>
+              <p class="text-xs text-brand-muted mt-1">Khusus pengelola Ruang Bermain Taman PAUD Undiksha.</p>
+            </div>
+            <form onsubmit="handleAdminLogin(event)" class="space-y-4">
+              <div>
+                <label class="block text-xs font-bold mb-1">Username</label>
+                <input id="adm-user" type="text" required placeholder="admin" class="w-full px-4 py-3 rounded-[12px] border border-gray-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1">Password</label>
+                <input id="adm-pass" type="password" required placeholder="••••••••" class="w-full px-4 py-3 rounded-[12px] border border-gray-200 text-sm" />
+              </div>
+              <button type="submit" class="w-full py-3 rounded-[12px] bg-brand-dark hover:bg-[#175741] text-white text-sm font-bold">Masuk Dashboard</button>
+            </form>
+          </div>
+        </section>
+      `;
+    }
+
+    function handleAdminLogin(e) {
+      e.preventDefault();
+      const u = document.getElementById('adm-user').value.trim();
+      const p = document.getElementById('adm-pass').value;
+      if (u === ADMIN_CREDS.user && p === ADMIN_CREDS.pass) {
+        AppState.adminLoggedIn = true;
+        AppState.adminTab = 'summary';
+        showToast('Berhasil masuk sebagai Admin.');
+        navigate('admin-dashboard');
+      } else {
+        showToast('Username atau password admin salah.', 'error');
+      }
+    }
+
+    function updateReservationStatus(id, newStatus) {
+      const r = AppState.reservations.find(x => x.id === id);
+      if (!r) return;
+      r.status = newStatus;
+      r.adminNote = (AppState.adminNoteInput[id] || '').trim();
+      showToast(`Status reservasi ${id} diubah menjadi ${newStatus}.`);
+      render();
+    }
+
+    function updateCourseName(id) {
+      const val = document.getElementById('edit-mk-' + id).value.trim();
+      const c = AppState.courses.find(x => x.id === id);
+      if (c && val) {
+        c.name = val;
+        showToast('Nama mata kuliah berhasil diperbarui.');
+        render();
+      }
+    }
+
+    function renderAdminDashboard() {
+      const menus = [
+        { id: 'summary', label: 'Ringkasan Reservasi' },
+        { id: 'incoming', label: 'Reservasi Masuk' },
+        { id: 'pending', label: 'Menunggu Persetujuan' },
+        { id: 'approved', label: 'Dikonfirmasi' },
+        { id: 'rejected', label: 'Ditolak' },
+        { id: 'students', label: 'Data Mahasiswa' },
+        { id: 'courses', label: 'Pengaturan Mata Kuliah' },
+        { id: 'schedule', label: 'Pengaturan Jadwal' },
+      ];
+
+      const total = AppState.reservations.length;
+      const pending = AppState.reservations.filter(r => r.status === 'Menunggu Persetujuan');
+      const approved = AppState.reservations.filter(r => r.status === 'Dikonfirmasi');
+      const rejected = AppState.reservations.filter(r => r.status === 'Ditolak');
+
+      let panel = '';
+      if (AppState.adminTab === 'summary') {
+        panel = `
+          <h2 class="text-xl font-extrabold mb-4">Ringkasan Reservasi</h2>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-[14px] border border-gray-100"><p class="text-xs text-brand-muted">Total Masuk</p><p class="text-3xl font-extrabold mt-1">${total}</p></div>
+            <div class="bg-white p-5 rounded-[14px] border border-gray-100"><p class="text-xs text-brand-muted">Menunggu</p><p class="text-3xl font-extrabold text-amber-600 mt-1">${pending.length}</p></div>
+            <div class="bg-white p-5 rounded-[14px] border border-gray-100"><p class="text-xs text-brand-muted">Dikonfirmasi</p><p class="text-3xl font-extrabold text-brand-dark mt-1">${approved.length}</p></div>
+            <div class="bg-white p-5 rounded-[14px] border border-gray-100"><p class="text-xs text-brand-muted">Ditolak</p><p class="text-3xl font-extrabold text-red-600 mt-1">${rejected.length}</p></div>
+          </div>
+        `;
+      } else if (['incoming', 'pending', 'approved', 'rejected', 'schedule'].includes(AppState.adminTab)) {
+        const list = AppState.adminTab === 'pending' ? pending : AppState.adminTab === 'approved' ? approved : AppState.adminTab === 'rejected' ? rejected : AppState.reservations;
+        panel = `
+          <h2 class="text-xl font-extrabold mb-4">${menus.find(m => m.id === AppState.adminTab).label}</h2>
+          <div class="space-y-4">
+            ${list.length === 0 ? `<div class="bg-white p-8 rounded-[14px] border border-gray-100 text-center text-sm text-brand-muted">Belum ada data reservasi pada kategori ini.</div>` : list.map(r => `
+              <div class="bg-white p-5 rounded-[14px] border border-gray-100 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="space-y-1 text-xs sm:text-sm">
+                  <div class="flex items-center gap-2"><span class="font-extrabold text-brand-text">${r.id}</span> ${statusBadge(r.status)}</div>
+                  <p class="font-bold text-brand-dark">${r.courseName}</p>
+                  <p class="text-brand-muted">${formatDateIndo(r.date)} • <strong>${r.startTime}–${r.endTime} WITA</strong></p>
+                  <p class="text-brand-text">${r.nama} (${r.nim}) • ${r.prodi} Smt ${r.semester} Kls ${r.kelas}</p>
+                  ${r.adminNote ? `<p class="text-xs text-amber-700">Catatan: ${r.adminNote}</p>` : ''}
+                </div>
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                  <input type="text" placeholder="Catatan admin (opsional)" value="${AppState.adminNoteInput[r.id] || r.adminNote || ''}"
+                    oninput="AppState.adminNoteInput['${r.id}']=this.value"
+                    class="px-3 py-2 rounded-[8px] border border-gray-200 text-xs" />
+                  <button onclick="updateReservationStatus('${r.id}','Dikonfirmasi')" class="px-3.5 py-2 rounded-[8px] bg-brand-dark text-white text-xs font-bold">Setujui</button>
+                  <button onclick="updateReservationStatus('${r.id}','Ditolak')" class="px-3.5 py-2 rounded-[8px] bg-red-600 text-white text-xs font-bold">Tolak</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } else if (AppState.adminTab === 'students') {
+        panel = `
+          <h2 class="text-xl font-extrabold mb-4">Data Referensi Mahasiswa Kelas A</h2>
+          <div class="bg-white rounded-[14px] border border-gray-100 overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-brand-light text-brand-dark text-xs uppercase font-bold"><tr><th class="p-3.5">No</th><th class="p-3.5">Nama</th><th class="p-3.5">NIM</th><th class="p-3.5">Prodi / Kelas</th></tr></thead>
+              <tbody class="divide-y divide-gray-100">
+                ${AppState.referenceStudents.map(s => `<tr><td class="p-3.5">${s.no}</td><td class="p-3.5 font-bold">${s.nama}</td><td class="p-3.5">${s.nim}</td><td class="p-3.5">${s.prodi} / ${s.kelas}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } else if (AppState.adminTab === 'courses') {
+        panel = `
+          <h2 class="text-xl font-extrabold mb-4">Pengaturan Mata Kuliah</h2>
+          <div class="space-y-3">
+            ${AppState.courses.map(c => `
+              <div class="bg-white p-4 rounded-[14px] border border-gray-100 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                <input id="edit-mk-${c.id}" type="text" value="${c.name}" class="flex-1 px-3.5 py-2 rounded-[10px] border border-gray-200 text-sm font-semibold" />
+                <button onclick="updateCourseName('${c.id}')" class="px-4 py-2 rounded-[10px] bg-brand-dark text-white text-xs font-bold">Simpan Perubahan</button>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      return `
+        <div class="min-h-screen flex flex-col lg:flex-row bg-brand-bg">
+          <aside class="w-full lg:w-64 bg-brand-text text-white p-5 flex flex-col justify-between shrink-0">
+            <div>
+              <div class="flex items-center gap-3 pb-5 border-b border-white/10">
+                ${UndikshaLogo('w-9 h-9')}
+                <div><p class="text-sm font-extrabold">Panel Admin</p><p class="text-[11px] text-brand-light/70">Taman PAUD</p></div>
+              </div>
+              <nav class="mt-4 space-y-1">
+                ${menus.map(m => `
+                  <button onclick="AppState.adminTab='${m.id}'; render();"
+                    class="w-full text-left px-3.5 py-2.5 rounded-[10px] text-xs font-bold transition-colors ${AppState.adminTab === m.id ? 'bg-brand-dark text-white' : 'text-gray-300 hover:bg-white/10'}">
+                    ${m.label}
+                  </button>
+                `).join('')}
+              </nav>
+            </div>
+            <div class="pt-5 mt-5 border-t border-white/10 space-y-2">
+              <button onclick="navigate('home')" class="w-full py-2 rounded-[10px] bg-white/10 hover:bg-white/20 text-xs font-bold">Lihat Website</button>
+              <button onclick="AppState.adminLoggedIn=false; navigate('home');" class="w-full py-2 rounded-[10px] bg-red-500/20 text-red-200 hover:bg-red-500/30 text-xs font-bold">Keluar Admin</button>
+            </div>
+          </aside>
+          <div class="flex-1 p-5 sm:p-8">${panel}</div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // FOOTER
+    // =========================================================================
+    function renderFooter() {
+      return `
+        <footer class="bg-white border-t border-gray-100 py-8 mt-auto">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              ${UndikshaLogo('w-9 h-9')}
+              <div>
+                <p class="text-sm font-extrabold text-brand-text">TAMAN PAUD UNDIKSHA</p>
+                <p class="text-xs text-brand-muted">Sistem Informasi Reservasi Ruang Bermain • Singaraja, Bali</p>
+              </div>
+            </div>
+            <p class="text-[11px] text-brand-muted text-center sm:text-right">
+              Prototipe frontend interaktif (data tersimpan sementara selama sesi browser berlangsung).
+            </p>
+          </div>
+        </footer>
+      `;
+    }
+
+    window.addEventListener('DOMContentLoaded', render);
+  </script>
+</body>
+</html>
